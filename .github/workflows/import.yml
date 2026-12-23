@@ -1,0 +1,50 @@
+name: import-once
+on:
+  push:
+    paths: ['.github/workflows/import.yml']
+permissions:
+  contents: write
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: python
+        run: |
+          import urllib.request, os
+          S = 'https://www.whowantstogotony.jp/'
+          N = 'https://www.yasojimatakashi.com/'
+          def get(p):
+              r = urllib.request.Request(S + p, headers={'User-Agent': 'Mozilla/5.0', 'Cache-Control': 'no-cache'})
+              return urllib.request.urlopen(r).read()
+          def put(p, b):
+              if os.path.dirname(p): os.makedirs(os.path.dirname(p), exist_ok=True)
+              open(p, 'wb').write(b if isinstance(b, bytes) else b.encode())
+          files = ['yasojimatakashi/' + x for x in 'shingo.css y4p.css y4p.js y5.css y5.js'.split()] + ['js/yaso-contact.js'] + ['js/wix/' + x + '.js' for x in 'address-templates.generated client config form-store forms-address-core forms-core forms-types forms media phone-core phone-countries rich-content submissions-core submissions'.split()]
+          for f in files:
+              b = get(f)
+              assert b.lstrip()[:9].lower() != b'<!doctype', f
+              put(f, b)
+              print(f, len(b))
+          h = get('yasojimatakashi/index.html').decode()
+          print('html', len(h.encode()))
+          put('source.html', h)
+          h = h.replace(S + 'yasojimatakashi/index.html', N)
+          h = h.replace('"/yasojimatakashi/index.html', '"/')
+          h = h.replace('href="/index.html"', 'href="' + S + '"').replace('href="/privacy.html"', 'href="' + S + 'privacy.html"')
+          assert 'yasojimatakashi/index.html' not in h
+          ld = '<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"八十島崇","url":"' + N + '"}</scr' + 'ipt>'
+          h = h.replace('</head>', ld + '</head>', 1)
+          put('index.html', h)
+          def redir(to, title):
+              return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>' + title + '</title><link rel="canonical" href="' + to + '"><meta http-equiv="refresh" content="0;url=' + to + '"></head><body><a href="' + to + '">' + title + '</a></body></html>'
+          put('404.html', redir(N, '八十島崇｜元刑事ナレーター・警察監修・作家'))
+          put('privacy-policy/index.html', redir(S + 'privacy.html', 'プライバシーポリシー'))
+          put('robots.txt', 'User-agent: *\nAllow: /\nSitemap: ' + N + 'sitemap.xml\n')
+          put('sitemap.xml', '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>' + N + '</loc><lastmod>2026-12-23</lastmod></url></urlset>')
+          put('.nojekyll', '')
+      - run: |
+          git config user.name github-actions
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          mv source.html /tmp/ && grep -oE '<script[^>]*>' /tmp/source.html
+          git add -A && git commit -m 'Move narrator site here' && git push
